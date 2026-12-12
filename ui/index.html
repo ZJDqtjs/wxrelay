@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>wxrelay · 微信消息只读监听与中继控制台</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 侧边栏 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">wxrelay</div>
+          <div class="brand-sub">只读监听 · 轻量解耦</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-tab="overview">
+          <span class="nav-icon">◈</span><span>总览与实时流</span>
+        </button>
+        <button class="nav-item" data-tab="groups">
+          <span class="nav-icon">◎</span><span>监听群管理</span>
+          <span class="nav-badge" id="nav-watched-count">0</span>
+        </button>
+        <button class="nav-item" data-tab="queue">
+          <span class="nav-icon">⇪</span><span>推送队列与补推</span>
+          <span class="nav-badge warn hidden" id="nav-queue-count">0</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <span class="nav-icon">⚙</span><span>推送与策略配置</span>
+        </button>
+        <button class="nav-item" data-tab="logs">
+          <span class="nav-icon">▤</span><span>实时运行日志</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="daemon-pill" id="daemon-pill">
+          <span class="dot" id="status-dot"></span>
+          <span id="status-text">连接中…</span>
+        </div>
+        <div class="sidebar-actions">
+          <button class="btn-ghost btn-sm" id="btn-toggle-listen" title="暂停/恢复监听">暂停监听</button>
+          <button class="btn-icon" id="btn-theme" title="切换深浅主题">◐</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="main">
+      <!-- 顶部状态条 -->
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">总览与实时流</h1>
+          <p class="subtitle" id="page-subtitle">关闭本窗口后 UI 占用归零，后台守护进程持续运行</p>
+        </div>
+        <div class="topbar-right">
+          <div class="metric-chip" title="后端守护进程内存与 CPU 占用">
+            <span class="chip-label">后端占用</span>
+            <strong id="chip-ram">-- MB</strong>
+            <span class="chip-sep">·</span>
+            <strong id="chip-cpu">--%</strong>
+          </div>
+          <button class="btn-secondary btn-sm" id="btn-flush-now">立即封包推送</button>
+          <button class="btn-secondary btn-sm hidden" id="btn-reconnect">重连微信</button>
+        </div>
+      </header>
+
+      <!-- 错误提示横幅 -->
+      <div class="alert-banner hidden" id="error-banner">
+        <span id="error-banner-text"></span>
+        <button class="btn-sm btn-primary" id="btn-banner-reconnect">重新连接</button>
+      </div>
+
+      <!-- TAB 1: 总览与实时流 -->
+      <section class="tab-panel active" id="tab-overview">
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <div class="kpi-label">微信连接状态</div>
+            <div class="kpi-value" id="kpi-wx-state">初始化中</div>
+            <div class="kpi-sub" id="kpi-wx-account">等待读取账号…</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">累计推送成功</div>
+            <div class="kpi-value"><span id="kpi-sent-batches">0</span> <small>批</small></div>
+            <div class="kpi-sub"><span id="kpi-sent-msgs">0</span> 条消息 · <span id="kpi-sent-imgs">0</span> 张图</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">待发队列 / 聚合缓冲</div>
+            <div class="kpi-value"><span id="kpi-queue">0</span> / <span id="kpi-buf">0</span></div>
+            <div class="kpi-sub" id="kpi-last-push">暂无推送记录</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">引擎优化效能</div>
+            <div class="kpi-value"><span id="kpi-wal-inc">0</span> <small>次增量</small></div>
+            <div class="kpi-sub">空闲跳过 <span id="kpi-poll-skip">0</span> 次 · 全量 <span id="kpi-full-dec">0</span> 次</div>
+          </div>
+        </div>
+
+        <!-- 聚合缓冲区 -->
+        <div class="card section-card">
+          <div class="card-header">
+            <h3>活跃聚合窗口</h3>
+            <span class="muted">同一群连续发言会合并为一个批次推送，减少远端解析开销</span>
+          </div>
+          <div class="buffer-list" id="buffer-list">
+            <div class="empty-hint">当前无待聚合消息，新消息到达后自动进入倒计时窗口</div>
+          </div>
+        </div>
+
+        <!-- 实时消息流 -->
+        <div class="card section-card feed-card">
+          <div class="card-header">
+            <div class="header-left">
+              <h3>实时消息流</h3>
+              <select id="feed-group-filter" class="select-sm">
+                <option value="">全部监听群</option>
+              </select>
+            </div>
+            <span class="muted" id="feed-count">0 条</span>
+          </div>
+          <div class="feed-list" id="feed-list">
+            <div class="empty-hint">等待新消息到达…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 监听群管理 -->
+      <section class="tab-panel" id="tab-groups">
+        <div class="card section-card">
+          <div class="toolbar">
+            <input type="text" id="group-search" class="input" placeholder="搜索群名称或 @chatroom ID…" />
+            <div class="segmented" id="group-filter-seg">
+              <button class="seg-btn active" data-filter="all">全部</button>
+              <button class="seg-btn" data-filter="watched">已监听</button>
+              <button class="seg-btn" data-filter="unwatched">未监听</button>
+            </div>
+            <button class="btn-secondary" id="btn-refresh-groups">刷新列表</button>
+            <button class="btn-primary" id="btn-save-groups">保存并热更新</button>
+          </div>
+          <div class="group-summary muted" id="group-summary">加载微信群列表中…</div>
+          <div class="group-grid" id="group-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: 推送队列与补推 -->
+      <section class="tab-panel" id="tab-queue">
+        <div class="card section-card">
+          <div class="card-header">
+            <h3>断网重试队列（持久化）</h3>
+            <button class="btn-secondary btn-sm" id="btn-retry-queue">立即重试</button>
+          </div>
+          <div id="queue-list">
+            <div class="empty-hint">推送队列为空，全部批次均已送达</div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card section-card">
+            <div class="card-header">
+              <h3>端到端联调测试</h3>
+            </div>
+            <p class="muted">从指定群抽样拉取最近 N 条历史消息（含图片解密），立即推送一次到目标服务器验证连通性。</p>
+            <div class="form-row">
+              <label>目标群名</label>
+              <select id="test-group" class="input"></select>
+            </div>
+            <div class="form-row">
+              <label>抽样条数</label>
+              <input type="number" id="test-count" class="input" value="10" min="1" max="50" />
+            </div>
+            <button class="btn-primary" id="btn-run-test">执行测试推送</button>
+            <pre class="mini-output hidden" id="test-output"></pre>
+          </div>
+
+          <div class="card section-card">
+            <div class="card-header">
+              <h3>按日期补推历史消息</h3>
+            </div>
+            <p class="muted">把当前所有监听群自指定日期起的历史消息按对话间隔自动切批补推，服务端按 batch_key 幂等去重。</p>
+            <div class="form-row">
+              <label>起始日期</label>
+              <input type="date" id="sync-since-date" class="input" />
+            </div>
+            <button class="btn-primary" id="btn-run-sync">开始后台补推</button>
+            <div class="muted" id="sync-status" style="margin-top:10px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: 策略与服务端配置 -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="card section-card">
+          <div class="card-header">
+            <h3>推送目标与聚合策略（保存即热生效）</h3>
+          </div>
+          <div class="form-grid">
+            <div class="form-row span-2">
+              <label>目标服务器接收地址（ERP / 解析接口 URL）</label>
+              <input type="url" id="cfg-erp-url" class="input" placeholder="http://.../api/wechat/ingest" />
+            </div>
+            <div class="form-row span-2">
+              <label>鉴权 Token（X-Wechat-Token）</label>
+              <div class="input-group">
+                <input type="password" id="cfg-token" class="input" />
+                <button class="btn-secondary btn-sm" id="btn-toggle-token" type="button">显示</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label>轮询间隔（秒）</label>
+              <input type="number" id="cfg-interval" class="input" min="1" step="0.5" />
+            </div>
+            <div class="form-row">
+              <label>聚合静默窗口（秒）</label>
+              <input type="number" id="cfg-debounce" class="input" min="3" step="1" />
+            </div>
+            <div class="form-row">
+              <label>聚合最长窗口（秒）</label>
+              <input type="number" id="cfg-max-window" class="input" min="10" step="5" />
+            </div>
+            <div class="form-row">
+              <label>图片解密等待（秒）</label>
+              <input type="number" id="cfg-img-wait" class="input" min="0.5" step="0.5" />
+            </div>
+            <div class="form-row">
+              <label>图片缓存保留天数（0=不自动清理）</label>
+              <input type="number" id="cfg-cache-days" class="input" min="0" step="1" />
+            </div>
+            <div class="form-row">
+              <label>本地控制台端口（重启后生效）</label>
+              <input type="number" id="cfg-port" class="input" min="1024" max="65535" />
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="btn-primary" id="btn-save-cfg">保存配置</button>
+            <button class="btn-secondary" id="btn-reload-cfg">重新加载</button>
+          </div>
+        </div>
+
+        <div class="card section-card">
+          <div class="card-header">
+            <h3>本地图片缓存管理</h3>
+            <span class="muted" id="cache-info">0 个文件 · 0 MB</span>
+          </div>
+          <p class="muted">解密后的图片缓存在 <code>exports/img_cache/</code>，待发队列中引用的图片会被自动保护不会被误删。</p>
+          <div class="form-actions">
+            <button class="btn-secondary" id="btn-prune-expired">清理过期缓存</button>
+            <button class="btn-danger-ghost" id="btn-prune-all">清空非排队缓存</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: 实时运行日志 -->
+      <section class="tab-panel" id="tab-logs">
+        <div class="card section-card log-card">
+          <div class="card-header">
+            <h3>守护进程实时日志（UTF-8）</h3>
+            <div class="header-right">
+              <input type="text" id="log-filter" class="input input-sm" placeholder="过滤关键词…" />
+              <label class="check-inline"><input type="checkbox" id="log-autoscroll" checked /> 自动滚底</label>
+            </div>
+          </div>
+          <div class="log-box" id="log-box"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 图片预览弹层 -->
+  <div class="modal hidden" id="img-modal">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <img id="img-modal-src" alt="预览" />
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+# 虚拟环境与 Python 缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# 本地敏感配置（含目标服务器地址、Token 与私人业务群名）
+erp_bridge.json
+
+# 运行产物（聊天导出、解密图片缓存、日志、待发队列）
+exports/
+*.log
+*.jsonl
+*.tmp
+
+# 内嵌参考仓库与原始 wheel 包
+wechatauto-replica/
+_ref/
+
+# 系统/编辑器临时文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,13 @@
+{
+    "groups": [
+        "示例群聊名称或xxx@chatroom"
+    ],
+    "erp_url": "https://your-server.example.com/api/wechat/ingest",
+    "token": "replace-with-your-secret-token",
+    "interval": 3,
+    "debounce_seconds": 45,
+    "max_window_seconds": 120,
+    "image_wait_seconds": 4,
+    "img_cache_days": 7,
+    "api_port": 18765
+}
