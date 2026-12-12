@@ -1,4 +1,10 @@
 # -*- coding: utf-8 -*-
+# Notice: This file is derived from `wechatauto/db.py` in wechatauto-replica v1.3.0.3
+# (https://github.com/fanyuantaier/wechatauto-replica), licensed under Apache-2.0.
+# Modifications in wxrelay:
+#   - Replaced `wechatauto.logger` with local lightweight shim `.logger`.
+#   - Added `.base` main DB snapshot + incremental WAL frame merging (STAMP_VERSION = 4).
+#   - Added `message_dbs_fingerprint()` stat-gated idle polling and `perf_stats`.
 """wechatauto 数据库读取模块（微信 4.x）
 
 通过读取微信本地 SQLCipher 加密数据库实现消息读取，不依赖 UI 自动化。

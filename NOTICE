@@ -1,0 +1,17 @@
+wxrelay
+Copyright 2026 ZJDqtjs
+
+This product includes software derived from wechatauto-replica (v1.3.0.3),
+licensed under the Apache License, Version 2.0:
+  Upstream repository: https://github.com/fanyuantaier/wechatauto-replica
+  License: Apache-2.0 (see LICENSE and engine/LICENSE-APACHE-2.0)
+
+Vendored and modified files from wechatauto-replica:
+  - engine/wxdb.py (derived from wechatauto/db.py)
+      Modifications:
+      * Replaced logger import with lightweight local shim (engine/logger.py)
+      * Added .base clean main-DB snapshot and true incremental WAL frame merging (STAMP_VERSION = 4)
+      * Added stat-based message_dbs_fingerprint() zero-I/O idle polling gate and perf_stats counters
+  - engine/media.py (derived from wechatauto/media.py)
+      Modifications:
+      * Replaced logger import with lightweight local shim (engine/logger.py)

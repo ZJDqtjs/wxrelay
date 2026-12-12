@@ -178,7 +178,12 @@ wxrelay/
 
 ---
 
-## 致谢与声明
+## 开源致谢与许可声明
 
-- 底层微信 4.x 数据库密钥提取、SQLCipher4 解密与媒体解密核心逻辑基于开源项目 **wechatauto-replica**（Apache-2.0 协议，见 [engine/LICENSE-APACHE-2.0](engine/LICENSE-APACHE-2.0)），本项目在其之上进行了增量 WAL 帧合并、空闲零 I/O 轮询门控、聚合中继、前后端解耦与控制台重构。
+本项目基于 **Apache-2.0** 协议开源（见根目录 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)）。
+
+- 本项目的底层微信 4.x 数据库密钥提取、SQLCipher4 解密及 `.dat` 图片解密引擎层复用并修改自开源项目 **[wechatauto-replica](https://github.com/fanyuantaier/wechatauto-replica)**（v1.3.0.3，Apache-2.0 协议，原协议全文保留于 [engine/LICENSE-APACHE-2.0](engine/LICENSE-APACHE-2.0)）：
+  - `engine/wxdb.py`（源自 `wechatauto/db.py`）：移除重型日志依赖，新增 `.base` 主库快照 + 增量 WAL 帧合并、空闲 `stat` 零 I/O 轮询门控与性能统计。
+  - `engine/media.py`（源自 `wechatauto/media.py`）：移除重型日志依赖，供后台静默解密微信本地 `.dat` 图片。
+- `bridge_daemon.py`、`tray_app.py`、`erp_bridge.py`、`wxreader.py` 与 `ui/` 控制台为本项目自研的前后端解耦守护进程、聚合中继、重试队列、轻量 Web 控制台与 Win32 托盘启动器。
 - 本项目仅供个人学习、合规的数据备份与自有业务消息中继使用。请妥善保管本地密钥缓存与群聊隐私数据，切勿用于任何违法违规用途。

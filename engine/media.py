@@ -1,4 +1,8 @@
 ﻿# -*- coding: utf-8 -*-
+# Notice: This file is derived from `wechatauto/media.py` in wechatauto-replica v1.3.0.3
+# (https://github.com/fanyuantaier/wechatauto-replica), licensed under Apache-2.0.
+# Modifications in wxrelay:
+#   - Replaced `wechatauto.logger` with local lightweight shim `.logger`.
 """微信 4.x 媒体文件读取与下载（图片解密、语音、视频、文件）。
 
 与 :mod:`wechatauto.db` 配合使用：``db`` 提供解密后的消息行（含 local_type、
