@@ -544,8 +544,12 @@ class BridgeService:
         if not self.db or not self.reader:
             return
         gid = m.get("username") or ""
-        gname = self.db.group_id_to_name(gid) or gid
+        if gid.endswith("@chatroom"):
+            gname = self.db.group_id_to_name(gid) or gid
+        else:
+            gname = self.reader.nickname(gid) or gid
         rec = self.reader.normalize(m, gid, gname)
+        rec["is_self"] = bool(rec.get("sender_id") and rec.get("sender_id") == self.db.wxid)
         line = json.dumps(rec, ensure_ascii=False)
         now = time.monotonic()
         with self._buf_lock:
@@ -745,6 +749,221 @@ class BridgeService:
                 "buffered": buf_counts.get(gid, 0),
             })
         return out
+
+    def get_sessions(self, limit: int = 160) -> list[dict]:
+        """返回微信最近会话列表（群聊+私聊，按最近活跃排序），供仿微信左侧会话栏使用。"""
+        if not self.db or not self.reader:
+            return []
+        try:
+            raw_sessions = self.db.get_sessions(limit=limit)
+        except Exception as e:
+            self.log(f"读取会话列表失败：{e}", level="error")
+            raw_sessions = []
+
+        # 一次性建立群名/成员数索引，避免循环查库
+        group_info: dict[str, dict] = {}
+        try:
+            for g in self.db.get_groups():
+                group_info[g["username"]] = g
+        except Exception:
+            pass
+
+        watched_ids = {gid for gid, _ in self._targets}
+        with self._cfg_lock:
+            watched_names = set(self.cfg.get("groups") or [])
+        with self._buf_lock:
+            buf_counts = {gid: len(s["messages"]) for gid, s in self._buffers.items()}
+
+        seen: set[str] = set()
+        out: list[dict] = []
+        skip_system = {"brandsessionholder", "brandservicesessionholder", "fmessage", "qmessage", "floatbottle"}
+        for s in raw_sessions:
+            uname = s.get("username") or ""
+            if not uname or uname in seen or uname in skip_system or uname.endswith("holder"):
+                continue
+            seen.add(uname)
+            is_group = uname.endswith("@chatroom")
+            if is_group:
+                gi = group_info.get(uname)
+                name = (gi.get("name") if gi else None) or self.db.group_id_to_name(uname) or uname
+                member_count = gi.get("member_count", 0) if gi else 0
+            else:
+                name = self.reader.nickname(uname) or uname
+                member_count = 0
+
+            summary = s.get("summary") or ""
+            if isinstance(summary, bytes):
+                summary = summary.decode("utf-8", "ignore")
+            summary = str(summary).replace("\n", " ").strip()
+            if summary.startswith("<") or summary.startswith("<?xml"):
+                summary = "[卡片/消息]"
+
+            out.append({
+                "username": uname,
+                "name": name,
+                "is_group": is_group,
+                "member_count": member_count,
+                "watched": (uname in watched_ids) or (name in watched_names),
+                "buffered": buf_counts.get(uname, 0),
+                "unread": int(s.get("unread") or 0),
+                "summary": summary[:80],
+                "last_ts": int(s.get("last_time") or 0),
+                "last_sender": str(s.get("last_sender") or ""),
+            })
+
+        # 确保已监听的群即便不在最近会话前 N 条也显示在列表中
+        for gid, gname in self._targets:
+            if gid not in seen:
+                gi = group_info.get(gid)
+                out.append({
+                    "username": gid,
+                    "name": gname,
+                    "is_group": gid.endswith("@chatroom"),
+                    "member_count": gi.get("member_count", 0) if gi else 0,
+                    "watched": True,
+                    "buffered": buf_counts.get(gid, 0),
+                    "unread": 0,
+                    "summary": "",
+                    "last_ts": 0,
+                    "last_sender": "",
+                })
+        return out
+
+    def _find_cached_image(self, user: str, local_id: Any) -> str:
+        if not local_id or not IMG_CACHE_DIR.is_dir():
+            return ""
+        prefix = f"{user}_{local_id}"
+        for ext in (".jpg", ".png", ".jpeg", ".gif", ".webp", "_thumb.jpg"):
+            cand = IMG_CACHE_DIR / f"{prefix}{ext}"
+            if cand.is_file():
+                return cand.name
+        return ""
+
+    def get_chat_messages(self, user: str, limit: int = 45, offset: int = 0) -> dict:
+        if not self.db or not self.reader:
+            raise RuntimeError("微信数据库尚未连接")
+        is_group = user.endswith("@chatroom")
+        chat_name = (self.db.group_id_to_name(user) if is_group else self.reader.nickname(user)) or user
+        msgs = self.db.get_messages(user, limit=max(1, min(200, int(limit))), offset=max(0, int(offset)))
+        has_more = len(msgs) >= limit
+        msgs.reverse()  # 升序（旧 → 新），符合微信聊天视口
+        self_wxid = self.db.wxid or ""
+        recs = []
+        for m in msgs:
+            rec = self.reader.normalize(m, user, chat_name)
+            sender_id = rec.get("sender_id") or ""
+            rec["is_self"] = bool(sender_id and self_wxid and sender_id == self_wxid)
+            if rec.get("type") == "图片":
+                cached = self._find_cached_image(user, rec.get("local_id"))
+                if cached:
+                    rec["image_name"] = cached
+                    rec["local_image_path"] = str(IMG_CACHE_DIR / cached)
+            recs.append(rec)
+        return {
+            "username": user,
+            "name": chat_name,
+            "is_group": is_group,
+            "has_more": has_more,
+            "messages": recs,
+        }
+
+    def decrypt_chat_image(self, user: str, local_id: int, shard: str = "") -> str:
+        if not self.md:
+            raise RuntimeError("微信媒体解密器尚未就绪")
+        p = try_decrypt_image(self.md, user, int(local_id), shard or None, wait_seconds=2.5)
+        if not p or not os.path.isfile(p):
+            raise RuntimeError("本地未找到该图片的缓存文件（可能未在微信中查看加载过）")
+        return os.path.basename(p)
+
+    def toggle_watch(self, username: str, name: str, watch: bool) -> dict:
+        with self._cfg_lock:
+            cur = list(self.cfg.get("groups") or [])
+        target_label = name or username
+        if watch:
+            if username not in cur and target_label not in cur:
+                cur.append(target_label)
+        else:
+            cur = [x for x in cur if x != username and x != target_label]
+        return self.update_config({"groups": cur})
+
+    def push_selected_messages(self, group_id: str, group_name: str, messages: list[dict]) -> dict:
+        if not messages:
+            raise RuntimeError("请先勾选至少一条消息")
+        with self._cfg_lock:
+            erp_url = self.cfg.get("erp_url", "")
+            token = self.cfg.get("token", "")
+        if not erp_url:
+            raise RuntimeError("尚未配置目标服务器地址（erp_url）")
+
+        # 补充解密选中的图片消息
+        prepared = []
+        img_n = 0
+        for rec in messages:
+            item = dict(rec)
+            if item.get("type") == "图片" and not item.get("local_image_path") and self.md:
+                cached = self._find_cached_image(group_id, item.get("local_id"))
+                if cached:
+                    item["local_image_path"] = str(IMG_CACHE_DIR / cached)
+                elif item.get("local_id"):
+                    p = try_decrypt_image(self.md, group_id, item.get("local_id"), item.get("shard"), wait_seconds=1.5)
+                    if p:
+                        item["local_image_path"] = p
+            if item.get("local_image_path") and os.path.isfile(item["local_image_path"]):
+                img_n += 1
+            prepared.append(item)
+
+        seqs = [str(r.get("seq") or "") for r in prepared if r.get("seq") is not None]
+        batch = {
+            "batch_key": f"manual:{group_id}:{seqs[0] if seqs else ''}:{seqs[-1] if seqs else ''}:{int(time.time())}",
+            "group_id": group_id,
+            "group_name": group_name or group_id,
+            "messages": prepared,
+        }
+        self.log(f"[手动推送] 会话={batch['group_name']} 所选={len(prepared)} 条 / 图片={img_n} 张 -> {erp_url}")
+        resp = post_batch(erp_url, token, batch)
+        with self.queue._lock:
+            self.queue.sent_batches += 1
+            self.queue.sent_messages += len(prepared)
+            self.queue.sent_images += img_n
+            self.queue.last_push_time = time.strftime("%Y-%m-%d %H:%M:%S")
+            self.queue.last_error = ""
+        self.log(f"[手动推送成功] batch_id={resp.get('batch_id')} dup={resp.get('duplicate')}")
+        self._emit_status()
+        return {"messages": len(prepared), "images": img_n, "response": resp}
+
+    def export_selected_messages(self, group_id: str, group_name: str, fmt: str, messages: list[dict]) -> dict:
+        if not messages:
+            raise RuntimeError("没有可导出的消息")
+        fmt = fmt if fmt in ("md", "jsonl", "txt") else "md"
+        title = group_name or group_id
+        lines: list[str] = []
+        if fmt == "jsonl":
+            for r in messages:
+                lines.append(json.dumps(r, ensure_ascii=False))
+            content = "\n".join(lines) + "\n"
+        elif fmt == "md":
+            lines.append(f"# {title} 聊天记录\n")
+            day = ""
+            for r in messages:
+                t = str(r.get("time") or "")
+                d = t[:10]
+                if d and d != day:
+                    lines.append(f"\n## {d}\n")
+                    day = d
+                body = str(r.get("content") or "").replace("\n", " ")
+                lines.append(f"- `{t[11:]}` **{r.get('sender', '')}**（{r.get('type', '文本')}）：{body}")
+            content = "\n".join(lines) + "\n"
+        else:
+            for r in messages:
+                lines.append(f"[{r.get('time', '')}] {r.get('sender', '')} ({r.get('type', '文本')}): {r.get('content', '')}")
+            content = "\n".join(lines) + "\n"
+
+        fname = f"{safe_name(title)}_{time.strftime('%Y%m%d_%H%M%S')}.{fmt}"
+        out_path = EXPORT_DIR / fname
+        EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(content, encoding="utf-8")
+        self.log(f"[导出记录] {title} 共 {len(messages)} 条 -> {fname}")
+        return {"filename": fname, "content": content, "saved_path": str(out_path)}
 
     def get_status(self) -> dict:
         with self._cfg_lock:
@@ -997,6 +1216,22 @@ def make_handler(service: BridgeService):
                     self._send_json(dict(service.cfg))
             elif path == "/api/groups":
                 self._send_json({"groups": service.get_groups()})
+            elif path == "/api/sessions":
+                qs = urllib.parse.parse_qs(parsed.query)
+                limit = int((qs.get("limit") or ["160"])[0])
+                self._send_json({"sessions": service.get_sessions(limit=limit)})
+            elif path == "/api/chat/messages":
+                qs = urllib.parse.parse_qs(parsed.query)
+                user = (qs.get("user") or [""])[0]
+                if not user:
+                    self._send_json({"ok": False, "error": "缺少 user 参数"}, status=400)
+                    return
+                limit = int((qs.get("limit") or ["45"])[0])
+                offset = int((qs.get("offset") or ["0"])[0])
+                try:
+                    self._send_json(service.get_chat_messages(user, limit=limit, offset=offset))
+                except Exception as e:
+                    self._send_json({"ok": False, "error": str(e)}, status=400)
             elif path == "/api/messages":
                 self._send_json({"messages": service.get_recent_messages()})
             elif path == "/api/logs":
@@ -1050,6 +1285,35 @@ def make_handler(service: BridgeService):
                 elif path == "/api/actions/prune-cache":
                     days = body.get("days")
                     res = service.prune_image_cache(days=float(days) if days is not None else None)
+                    self._send_json({"ok": True, **res})
+                elif path == "/api/groups/toggle":
+                    updated = service.toggle_watch(
+                        str(body.get("username") or ""),
+                        str(body.get("name") or ""),
+                        bool(body.get("watch")),
+                    )
+                    self._send_json({"ok": True, "config": updated})
+                elif path == "/api/chat/decrypt-image":
+                    img_name = service.decrypt_chat_image(
+                        str(body.get("user") or ""),
+                        int(body.get("local_id") or 0),
+                        str(body.get("shard") or ""),
+                    )
+                    self._send_json({"ok": True, "image_name": img_name})
+                elif path == "/api/chat/push-selected":
+                    res = service.push_selected_messages(
+                        str(body.get("group_id") or ""),
+                        str(body.get("group_name") or ""),
+                        list(body.get("messages") or []),
+                    )
+                    self._send_json({"ok": True, **res})
+                elif path == "/api/chat/export":
+                    res = service.export_selected_messages(
+                        str(body.get("group_id") or ""),
+                        str(body.get("group_name") or ""),
+                        str(body.get("format") or "md"),
+                        list(body.get("messages") or []),
+                    )
                     self._send_json({"ok": True, **res})
                 else:
                     self._send_json({"error": "Not found"}, status=404)

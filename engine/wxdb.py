@@ -1871,6 +1871,20 @@ class WeChatDB:
             if need_work:
                 best_applied = 0
                 out_tmp = tmp + ".out"
+
+                def _safe_replace(src_p: str, dst_p: str) -> bool:
+                    for _ in range(4):
+                        try:
+                            os.replace(src_p, dst_p)
+                            return True
+                        except PermissionError:
+                            time.sleep(0.08)
+                    try:
+                        os.remove(src_p)
+                    except OSError:
+                        pass
+                    return False
+
                 if wal_path and wal_size > self.WAL_HEADER_SZ:
                     ok_wal = False
                     for attempt in (1, 3):
@@ -1878,23 +1892,28 @@ class WeChatDB:
                             shutil.copyfile(base_dst, out_tmp)
                             got = self._merge_wal(out_tmp, wal_path, key, 0)
                             if self._check_merged(out_tmp):
-                                os.replace(out_tmp, dst)
-                                best_applied, ok_wal = got, True
-                                self.perf_stats["wal_frames_applied"] += got
-                                break
+                                if _safe_replace(out_tmp, dst):
+                                    best_applied, ok_wal = got, True
+                                    self.perf_stats["wal_frames_applied"] += got
+                                    break
+                                elif os.path.exists(dst):
+                                    best_applied, ok_wal = -2, True
+                                    break
                         except Exception as exc:
                             wxlog.debug('WAL 合并第 %d 次失败：%r' % (attempt, exc))
                         time.sleep(0.3)
                     if not ok_wal:
                         best_applied = -1
                         shutil.copyfile(base_dst, out_tmp)
-                        os.replace(out_tmp, dst)
+                        _safe_replace(out_tmp, dst)
                         wxlog.warning('WAL 合并失败（微信持续写入），改用仅主库快照'
                                       '（可能缺少最近消息）: %s' % rel)
                 else:
                     shutil.copyfile(base_dst, out_tmp)
-                    os.replace(out_tmp, dst)
-                _write_stamp(best_applied, cur_wal_salt if best_applied >= 0 else "")
+                    if not _safe_replace(out_tmp, dst) and os.path.exists(dst):
+                        best_applied = -2
+                if best_applied != -2:
+                    _write_stamp(best_applied, cur_wal_salt if best_applied >= 0 else "")
 
         conn = sqlite3.connect(f"file:{dst}?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row

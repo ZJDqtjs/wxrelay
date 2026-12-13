@@ -1,289 +1,405 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>wxrelay · 微信消息只读监听与中继控制台</title>
+  <title>wxrelay · 微信只读监听与消息中继</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- 侧边栏 -->
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-logo">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
-          </svg>
-        </div>
-        <div>
-          <div class="brand-title">wxrelay</div>
-          <div class="brand-sub">只读监听 · 轻量解耦</div>
-        </div>
+  <div class="wx-app">
+    <!-- 最左侧微信风格窄图标栏 -->
+    <aside class="wx-rail">
+      <div class="rail-avatar" id="rail-avatar" title="当前微信账号">
+        <span id="rail-avatar-text">微</span>
+        <span class="rail-status-dot" id="rail-status-dot"></span>
       </div>
 
-      <nav class="nav">
-        <button class="nav-item active" data-tab="overview">
-          <span class="nav-icon">◈</span><span>总览与实时流</span>
+      <nav class="rail-nav">
+        <button class="rail-btn active" data-view="chats" title="聊天与选择推送">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 3C6.5 3 2 6.8 2 11.5c0 2.5 1.3 4.8 3.4 6.3L4.5 21l3.7-1.7c1.2.4 2.5.7 3.8.7 5.5 0 10-3.8 10-8.5S17.5 3 12 3z"/>
+          </svg>
         </button>
-        <button class="nav-item" data-tab="groups">
-          <span class="nav-icon">◎</span><span>监听群管理</span>
-          <span class="nav-badge" id="nav-watched-count">0</span>
+        <button class="rail-btn" data-view="groups" title="监听群批量管理">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+          <span class="rail-badge" id="rail-watched-badge">0</span>
         </button>
-        <button class="nav-item" data-tab="queue">
-          <span class="nav-icon">⇪</span><span>推送队列与补推</span>
-          <span class="nav-badge warn hidden" id="nav-queue-count">0</span>
+        <button class="rail-btn" data-view="queue" title="推送队列与历史补推">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <span class="rail-badge warn hidden" id="rail-queue-badge">0</span>
         </button>
-        <button class="nav-item" data-tab="settings">
-          <span class="nav-icon">⚙</span><span>推送与策略配置</span>
-        </button>
-        <button class="nav-item" data-tab="logs">
-          <span class="nav-icon">▤</span><span>实时运行日志</span>
+        <button class="rail-btn" data-view="logs" title="实时运行日志">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="8" y1="13" x2="16" y2="13"/>
+            <line x1="8" y1="17" x2="14" y2="17"/>
+          </svg>
         </button>
       </nav>
 
-      <div class="sidebar-footer">
-        <div class="daemon-pill" id="daemon-pill">
-          <span class="dot" id="status-dot"></span>
-          <span id="status-text">连接中…</span>
-        </div>
-        <div class="sidebar-actions">
-          <button class="btn-ghost btn-sm" id="btn-toggle-listen" title="暂停/恢复监听">暂停监听</button>
-          <button class="btn-icon" id="btn-theme" title="切换深浅主题">◐</button>
-        </div>
+      <div class="rail-bottom">
+        <button class="rail-btn" id="btn-rail-pause" title="暂停/恢复自动监听">
+          <svg id="icon-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="6" y="4" width="4" height="16" rx="1"/>
+            <rect x="14" y="4" width="4" height="16" rx="1"/>
+          </svg>
+          <svg id="icon-play" class="hidden" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="6 4 20 12 6 20 6 4"/>
+          </svg>
+        </button>
+        <button class="rail-btn" data-view="settings" title="服务端与策略设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
       </div>
     </aside>
 
-    <!-- 主内容区 -->
-    <main class="main">
-      <!-- 顶部状态条 -->
-      <header class="topbar">
-        <div>
-          <h1 id="page-title">总览与实时流</h1>
-          <p class="subtitle" id="page-subtitle">关闭本窗口后 UI 占用归零，后台守护进程持续运行</p>
-        </div>
-        <div class="topbar-right">
-          <div class="metric-chip" title="后端守护进程内存与 CPU 占用">
-            <span class="chip-label">后端占用</span>
-            <strong id="chip-ram">-- MB</strong>
-            <span class="chip-sep">·</span>
-            <strong id="chip-cpu">--%</strong>
+    <!-- 视图 1：仿微信三栏聊天界面 -->
+    <section class="wx-view active" id="view-chats">
+      <!-- 中间会话选择栏 -->
+      <div class="session-pane">
+        <div class="session-search-bar">
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="text" id="session-search" placeholder="搜索会话或群名" />
           </div>
-          <button class="btn-secondary btn-sm" id="btn-flush-now">立即封包推送</button>
-          <button class="btn-secondary btn-sm hidden" id="btn-reconnect">重连微信</button>
+          <button class="icon-square-btn" id="btn-refresh-sessions" title="刷新会话列表">↻</button>
         </div>
-      </header>
 
-      <!-- 错误提示横幅 -->
-      <div class="alert-banner hidden" id="error-banner">
-        <span id="error-banner-text"></span>
-        <button class="btn-sm btn-primary" id="btn-banner-reconnect">重新连接</button>
+        <div class="session-filter-tabs" id="session-filter-tabs">
+          <button class="sf-tab active" data-sf="all">全部</button>
+          <button class="sf-tab" data-sf="watched">监听中</button>
+          <button class="sf-tab" data-sf="groups">群聊</button>
+        </div>
+
+        <div class="session-list" id="session-list">
+          <div class="empty-state">正在读取本地微信会话…</div>
+        </div>
       </div>
 
-      <!-- TAB 1: 总览与实时流 -->
-      <section class="tab-panel active" id="tab-overview">
-        <div class="kpi-grid">
-          <div class="card kpi-card">
-            <div class="kpi-label">微信连接状态</div>
-            <div class="kpi-value" id="kpi-wx-state">初始化中</div>
-            <div class="kpi-sub" id="kpi-wx-account">等待读取账号…</div>
+      <!-- 右侧聊天主区域 -->
+      <div class="chat-pane">
+        <!-- 顶部标题栏 + 自定义自由功能区 -->
+        <header class="chat-header">
+          <div class="chat-title-wrap">
+            <h2 id="chat-title">请选择左侧会话</h2>
+            <span class="chat-member-tag hidden" id="chat-member-tag"></span>
           </div>
-          <div class="card kpi-card">
-            <div class="kpi-label">累计推送成功</div>
-            <div class="kpi-value"><span id="kpi-sent-batches">0</span> <small>批</small></div>
-            <div class="kpi-sub"><span id="kpi-sent-msgs">0</span> 条消息 · <span id="kpi-sent-imgs">0</span> 张图</div>
-          </div>
-          <div class="card kpi-card">
-            <div class="kpi-label">待发队列 / 聚合缓冲</div>
-            <div class="kpi-value"><span id="kpi-queue">0</span> / <span id="kpi-buf">0</span></div>
-            <div class="kpi-sub" id="kpi-last-push">暂无推送记录</div>
-          </div>
-          <div class="card kpi-card">
-            <div class="kpi-label">引擎优化效能</div>
-            <div class="kpi-value"><span id="kpi-wal-inc">0</span> <small>次增量</small></div>
-            <div class="kpi-sub">空闲跳过 <span id="kpi-poll-skip">0</span> 次 · 全量 <span id="kpi-full-dec">0</span> 次</div>
-          </div>
-        </div>
 
-        <!-- 聚合缓冲区 -->
-        <div class="card section-card">
-          <div class="card-header">
-            <h3>活跃聚合窗口</h3>
-            <span class="muted">同一群连续发言会合并为一个批次推送，减少远端解析开销</span>
-          </div>
-          <div class="buffer-list" id="buffer-list">
-            <div class="empty-hint">当前无待聚合消息，新消息到达后自动进入倒计时窗口</div>
-          </div>
-        </div>
-
-        <!-- 实时消息流 -->
-        <div class="card section-card feed-card">
-          <div class="card-header">
-            <div class="header-left">
-              <h3>实时消息流</h3>
-              <select id="feed-group-filter" class="select-sm">
-                <option value="">全部监听群</option>
-              </select>
+          <!-- 顶部功能工具栏（对应截图中红框扩展区） -->
+          <div class="chat-toolbar" id="chat-toolbar">
+            <button class="tb-btn" id="btn-chat-watch" disabled title="切换是否自动监听该会话并聚合推送">
+              <span class="tb-dot" id="chat-watch-dot"></span>
+              <span id="chat-watch-label">自动监听</span>
+            </button>
+            <button class="tb-btn" id="btn-chat-multiselect" disabled title="勾选指定聊天记录用于导出或推送">
+              ☑ 多选记录
+            </button>
+            <div class="tb-dropdown">
+              <button class="tb-btn" id="btn-chat-export-md" disabled title="导出所选记录（未多选则导出当前已加载记录）为 Markdown">
+                ↓ 导出 MD
+              </button>
+              <button class="tb-btn" id="btn-chat-export-jsonl" disabled title="导出所选记录为 JSONL">
+                JSONL
+              </button>
             </div>
-            <span class="muted" id="feed-count">0 条</span>
+            <button class="tb-btn primary" id="btn-chat-push" disabled title="将勾选的记录（或当前最近记录）立即推送到目标服务器">
+              ↑ 推送所选到服务器
+            </button>
           </div>
-          <div class="feed-list" id="feed-list">
-            <div class="empty-hint">等待新消息到达…</div>
-          </div>
-        </div>
-      </section>
 
-      <!-- TAB 2: 监听群管理 -->
-      <section class="tab-panel" id="tab-groups">
-        <div class="card section-card">
-          <div class="toolbar">
-            <input type="text" id="group-search" class="input" placeholder="搜索群名称或 @chatroom ID…" />
-            <div class="segmented" id="group-filter-seg">
-              <button class="seg-btn active" data-filter="all">全部</button>
-              <button class="seg-btn" data-filter="watched">已监听</button>
-              <button class="seg-btn" data-filter="unwatched">未监听</button>
+          <div class="chat-header-right">
+            <span class="perf-pill" id="header-perf-pill" title="后端守护进程内存与 CPU 占用">-- MB · --%</span>
+          </div>
+        </header>
+
+        <!-- 错误提示条 -->
+        <div class="wx-error-bar hidden" id="wx-error-bar">
+          <span id="wx-error-text"></span>
+          <button class="tb-btn primary" id="btn-reconnect">重新连接微信</button>
+        </div>
+
+        <!-- 聊天消息气泡画布 -->
+        <div class="chat-canvas" id="chat-canvas">
+          <div class="chat-welcome" id="chat-welcome">
+            <div class="welcome-icon">💬</div>
+            <div class="welcome-title">wxrelay 本地只读微信中继</div>
+            <div class="welcome-sub">点击左侧任意群聊或好友会话，即可浏览记录、勾选消息导出或推送到目标服务器</div>
+          </div>
+          <div class="load-more-wrap hidden" id="load-more-wrap">
+            <button class="load-more-btn" id="btn-load-more">加载更早的聊天记录</button>
+          </div>
+          <div class="msg-stream" id="msg-stream"></div>
+        </div>
+
+        <!-- 底部状态/多选操作坞（仿微信底部白框区域） -->
+        <footer class="chat-dock" id="chat-dock">
+          <!-- 普通模式 -->
+          <div class="dock-normal" id="dock-normal">
+            <div class="dock-left">
+              <span class="dock-status-badge" id="dock-buffer-info">只读模式 · 增量 WAL 解密引擎运行中</span>
             </div>
-            <button class="btn-secondary" id="btn-refresh-groups">刷新列表</button>
-            <button class="btn-primary" id="btn-save-groups">保存并热更新</button>
+            <div class="dock-right">
+              <button class="dock-btn" id="btn-chat-reload" disabled>刷新当前会话</button>
+              <button class="dock-btn" id="btn-flush-now">立即封包缓冲</button>
+            </div>
           </div>
-          <div class="group-summary muted" id="group-summary">加载微信群列表中…</div>
-          <div class="group-grid" id="group-grid"></div>
-        </div>
-      </section>
 
-      <!-- TAB 3: 推送队列与补推 -->
-      <section class="tab-panel" id="tab-queue">
-        <div class="card section-card">
-          <div class="card-header">
-            <h3>断网重试队列（持久化）</h3>
-            <button class="btn-secondary btn-sm" id="btn-retry-queue">立即重试</button>
+          <!-- 多选模式操作栏 -->
+          <div class="dock-select hidden" id="dock-select">
+            <div class="dock-left">
+              <strong id="select-count-label">已选择 0 条记录</strong>
+              <button class="dock-link" id="btn-select-all">全选当前</button>
+              <button class="dock-link" id="btn-select-clear">清空</button>
+            </div>
+            <div class="dock-right">
+              <button class="dock-btn" id="btn-sel-export-md">导出 Markdown</button>
+              <button class="dock-btn" id="btn-sel-export-jsonl">导出 JSONL</button>
+              <button class="dock-btn primary" id="btn-sel-push">推送所选到服务器</button>
+              <button class="dock-btn" id="btn-exit-select">完成</button>
+            </div>
           </div>
-          <div id="queue-list">
-            <div class="empty-hint">推送队列为空，全部批次均已送达</div>
+        </footer>
+      </div>
+    </section>
+
+    <!-- 视图 2：全部群聊选择 + 右侧自绘仿微信聊天窗口 -->
+    <section class="wx-view" id="view-groups">
+      <!-- 左侧群聊选择栏 -->
+      <div class="session-pane group-pane">
+        <div class="session-search-bar">
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="text" id="group-search" placeholder="搜索全部群聊或 @chatroom" />
           </div>
+          <button class="icon-square-btn" id="btn-refresh-groups" title="刷新群列表">↻</button>
+        </div>
+
+        <div class="session-filter-tabs" id="group-filter-seg">
+          <button class="sf-tab active" data-gf="all">全部</button>
+          <button class="sf-tab" data-gf="watched">已监听</button>
+          <button class="sf-tab" data-gf="unwatched">未监听</button>
+        </div>
+
+        <div class="group-list-bar">
+          <span class="muted" id="group-summary">加载中…</span>
+          <button class="mini-save-btn" id="btn-save-groups" title="保存左侧勾选的监听群并热更新">保存监听</button>
+        </div>
+
+        <div class="session-list" id="group-list">
+          <div class="empty-state">正在读取本地微信群…</div>
+        </div>
+      </div>
+
+      <!-- 右侧自绘群聊窗口 -->
+      <div class="chat-pane">
+        <header class="chat-header">
+          <div class="chat-title-wrap">
+            <h2 id="grp-chat-title">请选择左侧群聊</h2>
+            <span class="chat-member-tag hidden" id="grp-chat-member-tag"></span>
+          </div>
+
+          <div class="chat-toolbar">
+            <button class="tb-btn" id="btn-grp-watch" disabled title="切换是否自动监听该群">
+              <span class="tb-dot" id="grp-watch-dot"></span>
+              <span id="grp-watch-label">开启监听</span>
+            </button>
+            <button class="tb-btn" id="btn-grp-multiselect" disabled title="勾选指定消息用于导出或推送">
+              ☑ 多选记录
+            </button>
+            <div class="tb-dropdown">
+              <button class="tb-btn" id="btn-grp-export-md" disabled>↓ 导出 MD</button>
+              <button class="tb-btn" id="btn-grp-export-jsonl" disabled>JSONL</button>
+            </div>
+            <button class="tb-btn primary" id="btn-grp-push" disabled>↑ 推送所选到服务器</button>
+          </div>
+        </header>
+
+        <div class="chat-canvas" id="grp-chat-canvas">
+          <div class="chat-welcome" id="grp-chat-welcome">
+            <div class="welcome-icon">👥</div>
+            <div class="welcome-title">全部微信群聊浏览与监听管理</div>
+            <div class="welcome-sub">左侧勾选复选框可批量设置自动监听，点击任意群聊即可在此查看实时聊天记录、导出或推送</div>
+          </div>
+          <div class="load-more-wrap hidden" id="grp-load-more-wrap">
+            <button class="load-more-btn" id="btn-grp-load-more">加载更早的聊天记录</button>
+          </div>
+          <div class="msg-stream" id="grp-msg-stream"></div>
+        </div>
+
+        <footer class="chat-dock">
+          <div class="dock-normal" id="grp-dock-normal">
+            <div class="dock-left">
+              <span class="dock-status-badge" id="grp-dock-info">点击左侧群聊查看当前聊天记录</span>
+            </div>
+            <div class="dock-right">
+              <button class="dock-btn" id="btn-grp-reload" disabled>刷新当前群聊</button>
+            </div>
+          </div>
+          <div class="dock-select hidden" id="grp-dock-select">
+            <div class="dock-left">
+              <strong id="grp-select-count">已选择 0 条记录</strong>
+              <button class="dock-link" id="btn-grp-select-all">全选当前</button>
+              <button class="dock-link" id="btn-grp-select-clear">清空</button>
+            </div>
+            <div class="dock-right">
+              <button class="dock-btn" id="btn-grp-sel-export-md">导出 Markdown</button>
+              <button class="dock-btn" id="btn-grp-sel-export-jsonl">导出 JSONL</button>
+              <button class="dock-btn primary" id="btn-grp-sel-push">推送所选到服务器</button>
+              <button class="dock-btn" id="btn-grp-exit-select">完成</button>
+            </div>
+          </div>
+        </footer>
+      </div>
+    </section>
+
+    <!-- 视图 3：推送队列与历史补推 -->
+    <section class="wx-view page-view" id="view-queue">
+      <div class="page-header">
+        <div>
+          <h2>推送队列与历史补推</h2>
+          <p class="muted">断网自动落盘重试，支持端到端联调测试与按日期切批补推</p>
+        </div>
+        <div class="page-actions">
+          <button class="tb-btn" id="btn-retry-queue">立即重试队列</button>
+        </div>
+      </div>
+      <div class="page-body">
+        <div class="stats-row">
+          <div class="stat-box"><span class="muted">累计推送批次</span><strong id="stat-batches">0</strong></div>
+          <div class="stat-box"><span class="muted">累计推送消息</span><strong id="stat-msgs">0</strong></div>
+          <div class="stat-box"><span class="muted">累计解密图片</span><strong id="stat-imgs">0</strong></div>
+          <div class="stat-box"><span class="muted">最近推送时间</span><strong id="stat-last-time" style="font-size:14px;">暂无</strong></div>
+        </div>
+
+        <div class="wx-card">
+          <div class="card-head"><h3>待发送 / 重试队列</h3></div>
+          <div id="queue-list"><div class="empty-state">推送队列为空，全部批次均已送达</div></div>
         </div>
 
         <div class="two-col">
-          <div class="card section-card">
-            <div class="card-header">
-              <h3>端到端联调测试</h3>
-            </div>
-            <p class="muted">从指定群抽样拉取最近 N 条历史消息（含图片解密），立即推送一次到目标服务器验证连通性。</p>
-            <div class="form-row">
-              <label>目标群名</label>
-              <select id="test-group" class="input"></select>
-            </div>
-            <div class="form-row">
-              <label>抽样条数</label>
-              <input type="number" id="test-count" class="input" value="10" min="1" max="50" />
-            </div>
-            <button class="btn-primary" id="btn-run-test">执行测试推送</button>
-            <pre class="mini-output hidden" id="test-output"></pre>
+          <div class="wx-card">
+            <div class="card-head"><h3>端到端联调测试</h3></div>
+            <p class="muted">从指定群抽样最近 N 条消息立即推送一次，验证远端接口连通性。</p>
+            <div class="field"><label>目标群名</label><select id="test-group" class="wx-input"></select></div>
+            <div class="field"><label>抽样条数</label><input type="number" id="test-count" class="wx-input" value="10" min="1" max="50" /></div>
+            <button class="tb-btn primary" id="btn-run-test">执行测试推送</button>
+            <pre class="code-out hidden" id="test-output"></pre>
           </div>
-
-          <div class="card section-card">
-            <div class="card-header">
-              <h3>按日期补推历史消息</h3>
-            </div>
-            <p class="muted">把当前所有监听群自指定日期起的历史消息按对话间隔自动切批补推，服务端按 batch_key 幂等去重。</p>
-            <div class="form-row">
-              <label>起始日期</label>
-              <input type="date" id="sync-since-date" class="input" />
-            </div>
-            <button class="btn-primary" id="btn-run-sync">开始后台补推</button>
+          <div class="wx-card">
+            <div class="card-head"><h3>按日期补推历史消息</h3></div>
+            <p class="muted">将所有监听群自指定日期起的历史记录自动切批补推（按 batch_key 幂等去重）。</p>
+            <div class="field"><label>起始日期</label><input type="date" id="sync-since-date" class="wx-input" /></div>
+            <button class="tb-btn primary" id="btn-run-sync">开始后台补推</button>
             <div class="muted" id="sync-status" style="margin-top:10px;"></div>
           </div>
         </div>
-      </section>
+      </div>
+    </section>
 
-      <!-- TAB 4: 策略与服务端配置 -->
-      <section class="tab-panel" id="tab-settings">
-        <div class="card section-card">
-          <div class="card-header">
-            <h3>推送目标与聚合策略（保存即热生效）</h3>
+    <!-- 视图 4：实时运行日志 -->
+    <section class="wx-view page-view" id="view-logs">
+      <div class="page-header">
+        <div>
+          <h2>实时运行日志</h2>
+          <p class="muted">UTF-8 实时守护进程日志与推送回执</p>
+        </div>
+        <div class="page-actions">
+          <input type="text" id="log-filter" class="wx-input" style="width:220px;" placeholder="过滤关键词…" />
+          <label class="chk-inline"><input type="checkbox" id="log-autoscroll" checked /> 自动滚底</label>
+        </div>
+      </div>
+      <div class="page-body" style="display:flex;flex-direction:column;">
+        <div class="log-panel" id="log-box"></div>
+      </div>
+    </section>
+
+    <!-- 视图 5：服务端与策略设置 -->
+    <section class="wx-view page-view" id="view-settings">
+      <div class="page-header">
+        <div>
+          <h2>推送与策略设置</h2>
+          <p class="muted">保存后无需重启即刻热生效；关闭本窗口 UI 内存即刻归零</p>
+        </div>
+        <div class="page-actions">
+          <button class="tb-btn" id="btn-reload-cfg">重新加载</button>
+          <button class="tb-btn primary" id="btn-save-cfg">保存配置</button>
+        </div>
+      </div>
+      <div class="page-body">
+        <div class="wx-card">
+          <div class="card-head"><h3>引擎效能与资源占用</h3></div>
+          <div class="stats-row">
+            <div class="stat-box"><span class="muted">后端内存</span><strong id="set-ram">-- MB</strong></div>
+            <div class="stat-box"><span class="muted">后端 CPU</span><strong id="set-cpu">--%</strong></div>
+            <div class="stat-box"><span class="muted">增量 WAL 命中</span><strong id="set-wal">0</strong></div>
+            <div class="stat-box"><span class="muted">空闲零 I/O 跳过</span><strong id="set-skip">0</strong></div>
           </div>
+        </div>
+
+        <div class="wx-card">
+          <div class="card-head"><h3>远端服务器与聚合参数</h3></div>
           <div class="form-grid">
-            <div class="form-row span-2">
-              <label>目标服务器接收地址（ERP / 解析接口 URL）</label>
-              <input type="url" id="cfg-erp-url" class="input" placeholder="http://.../api/wechat/ingest" />
+            <div class="field span-2">
+              <label>目标服务器接收地址（erp_url）</label>
+              <input type="url" id="cfg-erp-url" class="wx-input" />
             </div>
-            <div class="form-row span-2">
+            <div class="field span-2">
               <label>鉴权 Token（X-Wechat-Token）</label>
-              <div class="input-group">
-                <input type="password" id="cfg-token" class="input" />
-                <button class="btn-secondary btn-sm" id="btn-toggle-token" type="button">显示</button>
+              <div class="inline-bar">
+                <input type="password" id="cfg-token" class="wx-input" style="flex:1;" />
+                <button class="tb-btn" id="btn-toggle-token" type="button">显示</button>
               </div>
             </div>
-            <div class="form-row">
-              <label>轮询间隔（秒）</label>
-              <input type="number" id="cfg-interval" class="input" min="1" step="0.5" />
-            </div>
-            <div class="form-row">
-              <label>聚合静默窗口（秒）</label>
-              <input type="number" id="cfg-debounce" class="input" min="3" step="1" />
-            </div>
-            <div class="form-row">
-              <label>聚合最长窗口（秒）</label>
-              <input type="number" id="cfg-max-window" class="input" min="10" step="5" />
-            </div>
-            <div class="form-row">
-              <label>图片解密等待（秒）</label>
-              <input type="number" id="cfg-img-wait" class="input" min="0.5" step="0.5" />
-            </div>
-            <div class="form-row">
-              <label>图片缓存保留天数（0=不自动清理）</label>
-              <input type="number" id="cfg-cache-days" class="input" min="0" step="1" />
-            </div>
-            <div class="form-row">
-              <label>本地控制台端口（重启后生效）</label>
-              <input type="number" id="cfg-port" class="input" min="1024" max="65535" />
-            </div>
-          </div>
-          <div class="form-actions">
-            <button class="btn-primary" id="btn-save-cfg">保存配置</button>
-            <button class="btn-secondary" id="btn-reload-cfg">重新加载</button>
+            <div class="field"><label>轮询间隔（秒）</label><input type="number" id="cfg-interval" class="wx-input" min="1" step="0.5" /></div>
+            <div class="field"><label>聚合静默窗口（秒）</label><input type="number" id="cfg-debounce" class="wx-input" min="3" /></div>
+            <div class="field"><label>聚合最长窗口（秒）</label><input type="number" id="cfg-max-window" class="wx-input" min="10" /></div>
+            <div class="field"><label>图片解密等待（秒）</label><input type="number" id="cfg-img-wait" class="wx-input" min="0.5" step="0.5" /></div>
+            <div class="field"><label>图片缓存保留天数（0=不清理）</label><input type="number" id="cfg-cache-days" class="wx-input" min="0" /></div>
+            <div class="field"><label>本地控制台端口（重启生效）</label><input type="number" id="cfg-port" class="wx-input" min="1024" max="65535" /></div>
           </div>
         </div>
 
-        <div class="card section-card">
-          <div class="card-header">
-            <h3>本地图片缓存管理</h3>
+        <div class="wx-card">
+          <div class="card-head">
+            <h3>本地图片缓存清理</h3>
             <span class="muted" id="cache-info">0 个文件 · 0 MB</span>
           </div>
-          <p class="muted">解密后的图片缓存在 <code>exports/img_cache/</code>，待发队列中引用的图片会被自动保护不会被误删。</p>
-          <div class="form-actions">
-            <button class="btn-secondary" id="btn-prune-expired">清理过期缓存</button>
-            <button class="btn-danger-ghost" id="btn-prune-all">清空非排队缓存</button>
+          <p class="muted" style="margin-bottom:12px;">解密图片缓存在 <code>exports/img_cache/</code>，待发队列中引用的图片会被自动保护。</p>
+          <div class="inline-bar">
+            <button class="tb-btn" id="btn-prune-expired">清理过期缓存</button>
+            <button class="tb-btn danger" id="btn-prune-all">清空非排队缓存</button>
           </div>
         </div>
-      </section>
-
-      <!-- TAB 5: 实时运行日志 -->
-      <section class="tab-panel" id="tab-logs">
-        <div class="card section-card log-card">
-          <div class="card-header">
-            <h3>守护进程实时日志（UTF-8）</h3>
-            <div class="header-right">
-              <input type="text" id="log-filter" class="input input-sm" placeholder="过滤关键词…" />
-              <label class="check-inline"><input type="checkbox" id="log-autoscroll" checked /> 自动滚底</label>
-            </div>
-          </div>
-          <div class="log-box" id="log-box"></div>
-        </div>
-      </section>
-    </main>
+      </div>
+    </section>
   </div>
 
-  <!-- 图片预览弹层 -->
-  <div class="modal hidden" id="img-modal">
-    <div class="modal-backdrop"></div>
-    <div class="modal-content">
-      <img id="img-modal-src" alt="预览" />
-    </div>
+  <!-- 图片放大预览 -->
+  <div class="lightbox hidden" id="img-modal">
+    <img id="img-modal-src" alt="预览" />
   </div>
 
-  <!-- Toast -->
-  <div class="toast-container" id="toast-container"></div>
+  <!-- Toast 提示 -->
+  <div class="toast-wrap" id="toast-wrap"></div>
 
   <script src="/app.js"></script>
 </body>
